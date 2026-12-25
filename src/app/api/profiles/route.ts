@@ -3,6 +3,12 @@ import { readDb, writeDb } from "@/lib/db";
 import { SystemProfile } from "@/lib/types";
 
 export async function PATCH(req: NextRequest) {
+  if (process.env.VERCEL) {
+    return NextResponse.json(
+      { error: "Shared catalog is read-only on hosted deployments; PC rigs are stored in your browser." },
+      { status: 403 }
+    );
+  }
   try {
     const body = (await req.json()) as {
       activeProfileId?: string;

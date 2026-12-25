@@ -17,7 +17,12 @@ async function handleScan() {
     sources: result.sources,
   };
 
-  await writeDb(db);
+  // On Vercel (read-only serverless FS), persist only when writable locally
+  try {
+    await writeDb(db);
+  } catch {
+    // Ephemeral / read-only environment — still return live scan results cleanly
+  }
   return NextResponse.json({
     scan: db.scan,
     games: db.games,
@@ -34,6 +39,12 @@ export async function POST() {
 }
 
 export async function PATCH(req: NextRequest) {
+  if (process.env.VERCEL) {
+    return NextResponse.json(
+      { error: "Scan schedule is managed by vercel.json on hosted deployments." },
+      { status: 403 }
+    );
+  }
   try {
     const body = (await req.json()) as { scanFrequencyPerDay?: 1 | 2 };
     const db = await readDb();

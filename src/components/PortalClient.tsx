@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Cpu,
+  Database,
   ExternalLink,
   Flame,
   Gamepad2,
@@ -21,6 +22,16 @@ import {
   Tag,
 } from "lucide-react";
 import { estimatePlayability, formatInr, formatResolution } from "@/lib/hardware";
+import {
+  applyPersonalOverlayToGames,
+  applyPersonalOverlayToProfiles,
+  clearPersonalOverlay,
+  createEmptyOverlay,
+  loadPersonalOverlay,
+  PersonalGameOverride,
+  PersonalOverlay,
+  savePersonalOverlay,
+} from "@/lib/local-state";
 import { computeGameScores } from "@/lib/scoring";
 import {
   DEFAULT_EPIC_PREFERENCE_GAP_INR,
@@ -40,6 +51,7 @@ import {
   SystemProfile,
 } from "@/lib/types";
 import { AddGameModal } from "./AddGameModal";
+import { DataBackupModal } from "./DataBackupModal";
 import { DealsRadarView } from "./DealsRadarView";
 import { GameCover } from "./GameCover";
 import { GameDetailModal } from "./GameDetailModal";
@@ -87,10 +99,35 @@ interface PortalClientProps {
 }
 
 export function PortalClient({ initialState }: PortalClientProps) {
-  const [games, setGames] = useState<GameRecord[]>(initialState.games);
-  const [profiles, setProfiles] = useState<SystemProfile[]>(initialState.profiles);
-  const [activeProfileId, setActiveProfileId] = useState<string>(initialState.activeProfileId);
+  const [baseGames, setBaseGames] = useState<GameRecord[]>(initialState.games);
+  const [baseProfiles] = useState<SystemProfile[]>(initialState.profiles);
+  const [baseActiveProfileId] = useState<string>(initialState.activeProfileId);
+  const [overlay, setOverlay] = useState<PersonalOverlay>(createEmptyOverlay);
   const [scan, setScan] = useState(initialState.scan);
+  const overlayLoadedRef = useRef(false);
+
+  // Load this visitor's private browser overrides after mount (hydration-safe)
+  useEffect(() => {
+    setOverlay(loadPersonalOverlay());
+    overlayLoadedRef.current = true;
+  }, []);
+
+  // Persist personal overlay strictly in this browser's localStorage
+  useEffect(() => {
+    if (!overlayLoadedRef.current) return;
+    savePersonalOverlay(overlay);
+  }, [overlay]);
+
+  // Effective catalog = shared base catalog + live deals + this browser's personal overlay
+  const games = useMemo(
+    () => applyPersonalOverlayToGames(baseGames, overlay),
+    [baseGames, overlay]
+  );
+
+  const { profiles, activeProfileId } = useMemo(
+    () => applyPersonalOverlayToProfiles(baseProfiles, baseActiveProfileId, overlay),
+    [baseProfiles, baseActiveProfileId, overlay]
+  );
 
   const [tab, setTab] = useState<TabId>("discover");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
@@ -121,6 +158,7 @@ export function PortalClient({ initialState }: PortalClientProps) {
 
   const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [dataOpen, setDataOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const filtersLoadedRef = useRef(false);
@@ -452,77 +490,196 @@ export function PortalClient({ initialState }: PortalClientProps) {
     [gamesWithEstimates, selectedGameId]
   );
 
-  // API Handlers
+  // Personal State Handlers — stored strictly in this browser's localStorage
+  // so visitors never overwrite the shared catalog or anyone else's data.
   const handlePatchGame = async (
     id: string,
     patch: Partial<GameRecord> & { manualEpicPriceInr?: number | null }
   ) => {
-    const res = await fetch(`/api/games/${encodeURIComponent(id)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setGames((prev) => prev.map((g) => (g.id === id ? data.game : g)));
-      if (patch.manualEpicPriceInr !== undefined) {
-        showToast(
-          patch.manualEpicPriceInr === null
-            ? "Cleared saved Epic INR price."
-            : `Saved Epic India price: ₹${Math.round(patch.manualEpicPriceInr)}`
-        );
+    const existingGame = games.find((g) => g.id === id);
+    if (!existingGame) return;
+
+    setOverlay((prev) => {
+      const nextOverrides = { ...prev.gameOverrides };
+      const currentOv: PersonalGameOverride = { ...(nextOverrides[id] || {}) };
+
+      if (patch.status !== undefined) currentOv.status = patch.status;
+      if (patch.ownedStore !== undefined) currentOv.ownedStore = patch.ownedStore;
+      if (patch.whyILikeIt !== undefined) currentOv.whyILikeIt = patch.whyILikeIt;
+      if (patch.summary !== undefined) currentOv.summary = patch.summary;
+      if (patch.rating !== undefined) {
+        currentOv.rating = Math.max(0, Math.min(5, Number(patch.rating)));
       }
+      if (patch.graphicsScore !== undefined) {
+        currentOv.graphicsScore = Math.max(1, Math.min(10, Number(patch.graphicsScore)));
+      }
+      if (patch.storyScore !== undefined) {
+        currentOv.storyScore = Math.max(1, Math.min(10, Number(patch.storyScore)));
+      }
+      if (patch.targetBuyPriceInr !== undefined) {
+        currentOv.targetBuyPriceInr =
+          patch.targetBuyPriceInr === null ? null : Number(patch.targetBuyPriceInr);
+      }
+      if (patch.optimizationTip !== undefined) currentOv.optimizationTip = patch.optimizationTip;
+      if (patch.launchOption !== undefined) currentOv.launchOption = patch.launchOption;
+      if (patch.tags !== undefined) currentOv.tags = patch.tags;
+      if (patch.previouslyFreeOnEpic !== undefined) {
+        currentOv.previouslyFreeOnEpic = patch.previouslyFreeOnEpic;
+      }
+
+      if (patch.manualEpicPriceInr !== undefined) {
+        if (
+          patch.manualEpicPriceInr !== null &&
+          Number.isFinite(Number(patch.manualEpicPriceInr))
+        ) {
+          const priceInr = Math.max(0, Math.round(Number(patch.manualEpicPriceInr)));
+          currentOv.manualEpicDeal = {
+            store: "epic",
+            priceInr,
+            regularPriceInr: null,
+            discountPercent: 0,
+            isFree: priceInr === 0,
+            dealUrl: getStoreSearchUrl("epic", existingGame.title, existingGame.steamAppId),
+            source: "curated",
+            checkedAt: new Date().toISOString(),
+          };
+        } else {
+          currentOv.manualEpicDeal = null;
+        }
+      }
+
+      nextOverrides[id] = currentOv;
+      return { ...prev, gameOverrides: nextOverrides };
+    });
+
+    if (patch.manualEpicPriceInr !== undefined) {
+      showToast(
+        patch.manualEpicPriceInr === null
+          ? "Cleared saved Epic INR price (saved locally)."
+          : `Saved Epic India price: ₹${Math.round(patch.manualEpicPriceInr)} (saved locally).`
+      );
     }
   };
 
   const handleCreateGame = async (payload: Partial<GameRecord>): Promise<string | null> => {
-    const res = await fetch("/api/games", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      setGames((prev) => [data.game, ...prev]);
-      showToast(`Added "${data.game.title}" to GameBuyGuide!`);
-      return null;
+    if (!payload.title || !payload.category) {
+      return "Title and category are required.";
     }
-    return data?.error || "Could not add game.";
+    const normTitle = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/™|®|:|-|–|—|'|’/g, " ")
+        .replace(/[^a-z0-9]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    const incomingTitle = normTitle(payload.title);
+    const incomingAppId = payload.steamAppId ? Number(payload.steamAppId) : undefined;
+    const duplicate = games.find(
+      (g) =>
+        (incomingAppId && g.steamAppId === incomingAppId) ||
+        normTitle(g.title) === incomingTitle
+    );
+    if (duplicate) {
+      return `"${duplicate.title}" is already in your catalog.`;
+    }
+
+    const slug = payload.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const newGame: GameRecord = {
+      id: `${slug}-${Date.now().toString(36).slice(-4)}`,
+      title: payload.title.trim(),
+      category: payload.category,
+      releaseYear: Number(payload.releaseYear) || 2020,
+      steamAppId: incomingAppId,
+      customCoverUrl: payload.customCoverUrl?.trim() || undefined,
+      sizeGb: Number(payload.sizeGb) || 15,
+      mx110FpsMin: Number(payload.mx110FpsMin) || 30,
+      mx110FpsMax: Number(payload.mx110FpsMax) || 45,
+      mx110Res: payload.mx110Res || "1366×768",
+      mx110Preset: payload.mx110Preset || "Low–Med",
+      optimizationTip: payload.optimizationTip?.trim() || undefined,
+      launchOption: payload.launchOption?.trim() || undefined,
+      minRamGb: Number(payload.minRamGb) || 8,
+      minVramGb: Number(payload.minVramGb) || 2,
+      targetGpuScore: Number(payload.targetGpuScore) || 100,
+      bestStore: payload.bestStore || "steam",
+      expectedSaleInrMin: Number(payload.expectedSaleInrMin) || 199,
+      expectedSaleInrMax: Number(payload.expectedSaleInrMax) || 399,
+      previouslyFreeOnEpic: Boolean(payload.previouslyFreeOnEpic),
+      summary: payload.summary?.trim() || "Added to your personal GameBuyGuide directory.",
+      whyILikeIt: payload.whyILikeIt?.trim() || "",
+      tags: Array.isArray(payload.tags) ? payload.tags.filter(Boolean) : [],
+      rating: Number(payload.rating) || 0,
+      status: payload.status || "wishlist",
+      ownedStore: payload.ownedStore,
+      targetBuyPriceInr: payload.targetBuyPriceInr ? Number(payload.targetBuyPriceInr) : undefined,
+      liveDeals: [],
+      isCustom: true,
+    };
+
+    setOverlay((prev) => ({
+      ...prev,
+      customGames: [newGame, ...prev.customGames],
+    }));
+    showToast(`Added "${newGame.title}" privately to this browser!`);
+    return null;
   };
 
   const handleDeleteGame = async (id: string) => {
-    const res = await fetch(`/api/games/${encodeURIComponent(id)}`, {
-      method: "DELETE",
+    setOverlay((prev) => {
+      const isCustom = prev.customGames.some((g) => g.id === id);
+      if (isCustom) {
+        const nextOverrides = { ...prev.gameOverrides };
+        delete nextOverrides[id];
+        return {
+          ...prev,
+          customGames: prev.customGames.filter((g) => g.id !== id),
+          gameOverrides: nextOverrides,
+        };
+      }
+      if (prev.removedGameIds.includes(id)) return prev;
+      return {
+        ...prev,
+        removedGameIds: [...prev.removedGameIds, id],
+      };
     });
-    if (res.ok) {
-      setGames((prev) => prev.filter((g) => g.id !== id));
-      showToast("Game removed from directory.");
-    }
+    showToast("Removed from your browser view.");
   };
 
   const handleSelectProfile = async (id: string) => {
-    setActiveProfileId(id);
-    await fetch("/api/profiles", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ activeProfileId: id }),
-    });
+    setOverlay((prev) => ({ ...prev, activeProfileId: id }));
     const found = profiles.find((p) => p.id === id);
-    if (found) showToast(`Switched rig to ${found.name}`);
+    if (found) showToast(`Switched rig to ${found.name} (saved locally)`);
   };
 
   const handleUpsertProfile = async (profile: SystemProfile) => {
-    const res = await fetch("/api/profiles", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ upsertProfile: profile }),
+    setOverlay((prev) => {
+      const existing = prev.customProfiles || [];
+      const idx = existing.findIndex((p) => p.id === profile.id);
+      const nextCustom =
+        idx >= 0
+          ? existing.map((p, i) => (i === idx ? profile : p))
+          : [...existing, profile];
+      return {
+        ...prev,
+        activeProfileId: profile.id,
+        customProfiles: nextCustom,
+      };
     });
-    if (res.ok) {
-      const data = await res.json();
-      setProfiles(data.profiles);
-      setActiveProfileId(data.activeProfileId);
-      showToast(`Active PC updated: ${profile.name}`);
-    }
+    showToast(`Active PC saved locally: ${profile.name}`);
+  };
+
+  const handleImportOverlay = (imported: PersonalOverlay) => {
+    setOverlay(imported);
+    showToast("Personal backup imported into this browser!");
+  };
+
+  const handleResetOverlay = () => {
+    clearPersonalOverlay();
+    setOverlay(createEmptyOverlay());
+    showToast("Cleared local overrides — showing shared catalog.");
   };
 
   const handleRunScan = async () => {
@@ -532,7 +689,7 @@ export function PortalClient({ initialState }: PortalClientProps) {
       if (res.ok) {
         const data = await res.json();
         setScan(data.scan);
-        setGames(data.games);
+        setBaseGames(data.games);
         const okCount = data.scan.sources.filter((s: { ok: boolean }) => s.ok).length;
         showToast(
           `Scan complete! ${okCount}/${data.scan.sources.length} store feeds responded.`
@@ -548,20 +705,12 @@ export function PortalClient({ initialState }: PortalClientProps) {
   };
 
   const handleSetScanFrequency = async (freq: 1 | 2) => {
-    const res = await fetch("/api/deals/scan", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scanFrequencyPerDay: freq }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setScan(data.scan);
-      showToast(
-        freq === 2
-          ? "Schedule preference set to twice daily (9 AM & 9 PM IST)."
-          : "Schedule preference set to once daily (9 AM IST)."
-      );
-    }
+    setScan((prev) => ({ ...prev, scanFrequencyPerDay: freq }));
+    showToast(
+      freq === 2
+        ? "Schedule preference set to twice daily (note: Vercel Hobby runs once daily)."
+        : "Schedule preference set to once daily (9 AM IST)."
+    );
   };
 
   const quickToggleWishlist = async (e: React.MouseEvent, game: GameRecord) => {
@@ -623,6 +772,16 @@ export function PortalClient({ initialState }: PortalClientProps) {
               <span className="hidden rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 md:inline">
                 {formatResolution(activeProfile.resolution)}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDataOpen(true)}
+              title="Export, import, or reset your browser-private data"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-sky-500/50 hover:bg-slate-700 hover:text-white"
+            >
+              <Database className="h-3.5 w-3.5 text-sky-400" />
+              <span className="hidden sm:inline">My Data</span>
             </button>
 
             <button
@@ -1742,6 +1901,14 @@ export function PortalClient({ initialState }: PortalClientProps) {
         existingGames={games}
         onOpenExisting={(id) => setSelectedGameId(id)}
         onCreate={handleCreateGame}
+      />
+
+      <DataBackupModal
+        open={dataOpen}
+        onClose={() => setDataOpen(false)}
+        overlay={overlay}
+        onImport={handleImportOverlay}
+        onReset={handleResetOverlay}
       />
 
       {/* Toast Notification */}

@@ -29,7 +29,11 @@ export async function readDb(): Promise<DatabaseState> {
 
     if (!parsed.games || !Array.isArray(parsed.games) || parsed.games.length === 0) {
       const initial = createInitialDb();
-      await writeDb(initial);
+      try {
+        await writeDb(initial);
+      } catch {
+        // Read-only serverless FS (e.g., Vercel)
+      }
       return initial;
     }
 
@@ -50,7 +54,11 @@ export async function readDb(): Promise<DatabaseState> {
     };
   } catch {
     const initial = createInitialDb();
-    await writeDb(initial);
+    try {
+      await writeDb(initial);
+    } catch {
+      // Read-only serverless FS (e.g., Vercel)
+    }
     return initial;
   }
 }

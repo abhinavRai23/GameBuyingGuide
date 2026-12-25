@@ -7,6 +7,12 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (process.env.VERCEL) {
+    return NextResponse.json(
+      { error: "Shared catalog is read-only on hosted deployments; changes are stored in your browser." },
+      { status: 403 }
+    );
+  }
   const { id } = await context.params;
   try {
     const patch = (await req.json()) as Partial<GameRecord> & {
@@ -77,6 +83,12 @@ export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (process.env.VERCEL) {
+    return NextResponse.json(
+      { error: "Shared catalog is read-only on hosted deployments; changes are stored in your browser." },
+      { status: 403 }
+    );
+  }
   const { id } = await context.params;
   const db = await readDb();
   const next = db.games.filter((g) => g.id !== id);

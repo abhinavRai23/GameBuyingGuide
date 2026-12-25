@@ -8,6 +8,12 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (process.env.VERCEL) {
+    return NextResponse.json(
+      { error: "Shared catalog is read-only on hosted deployments; changes are stored in your browser." },
+      { status: 403 }
+    );
+  }
   try {
     const body = (await req.json()) as Partial<GameRecord>;
     if (!body.title || !body.category) {
