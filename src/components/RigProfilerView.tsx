@@ -221,13 +221,13 @@ export function RigProfilerView({
 
               <div>
                 <label className="mb-1 block text-xs text-slate-400">
-                  GPU Power Score (MX110 = 100)
+                  GPU Power Score (MX110 = 100 · RTX 3060 = 1080 · RTX 4070 = 1850)
                 </label>
                 <input
                   type="range"
                   min={40}
-                  max={1700}
-                  step={5}
+                  max={3000}
+                  step={10}
                   value={editing.gpuScore}
                   onChange={(e) =>
                     setEditing({ ...editing, gpuScore: Number(e.target.value) })
@@ -237,7 +237,7 @@ export function RigProfilerView({
                 <div className="mt-1 flex justify-between text-[11px] text-slate-400">
                   <span>Integrated (52)</span>
                   <span className="font-semibold text-emerald-300">{editing.gpuScore}</span>
-                  <span>RTX 4090 (1650)</span>
+                  <span>RTX 4090 (2900)</span>
                 </div>
               </div>
 

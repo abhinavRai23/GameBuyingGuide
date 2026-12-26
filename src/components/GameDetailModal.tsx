@@ -373,6 +373,50 @@ export function GameDetailModal({
             <Wrench className="h-4 w-4 text-sky-400" />
             PC Compatibility Breakdown ({profile.name})
           </h2>
+
+          {estimate.resolutionBreakdown && estimate.resolutionBreakdown.length > 0 && (
+            <div className="mb-3 grid grid-cols-3 gap-2">
+              {estimate.resolutionBreakdown.map((r) => {
+                const isSelected = r.resolution === profile.resolution;
+                return (
+                  <div
+                    key={r.resolution}
+                    className={`rounded-lg border p-2.5 text-xs ${
+                      isSelected
+                        ? "border-emerald-500/50 bg-emerald-500/10"
+                        : "border-slate-800 bg-slate-950/60"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-white">{r.label}</span>
+                      {isSelected && (
+                        <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-bold text-emerald-300">
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className={`mt-1 text-sm font-bold ${
+                        r.tier === "smooth"
+                          ? "text-emerald-300"
+                          : r.tier === "playable"
+                          ? "text-sky-300"
+                          : r.tier === "tunable"
+                          ? "text-amber-300"
+                          : "text-rose-300"
+                      }`}
+                    >
+                      {r.fpsMin === r.fpsMax
+                        ? `~${r.fpsMax} FPS`
+                        : `${r.fpsMin}–${r.fpsMax} FPS`}
+                    </div>
+                    <div className="text-[10px] text-slate-400">{r.preset}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           <div className="space-y-1.5 text-xs">
             {estimate.positives.map((p, i) => (
               <div key={i} className="flex items-center gap-2 text-emerald-300/90">

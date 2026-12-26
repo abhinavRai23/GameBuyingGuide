@@ -1491,6 +1491,25 @@ export function PortalClient({ initialState }: PortalClientProps) {
                           )}
                         </div>
 
+                        {estimate.resolutionBreakdown && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-300">
+                            <span className="rounded border border-slate-700/80 bg-slate-950/70 px-1.5 py-0.5">
+                              1080p:{" "}
+                              <strong className="text-emerald-300">
+                                {estimate.resolutionBreakdown[0].fpsMin}–
+                                {estimate.resolutionBreakdown[0].fpsMax}
+                              </strong>
+                            </span>
+                            <span className="rounded border border-slate-700/80 bg-slate-950/70 px-1.5 py-0.5">
+                              1440p:{" "}
+                              <strong className="text-sky-300">
+                                {estimate.resolutionBreakdown[1].fpsMin}–
+                                {estimate.resolutionBreakdown[1].fpsMax}
+                              </strong>
+                            </span>
+                          </div>
+                        )}
+
                         <p className="mt-1.5 line-clamp-2 flex-1 text-xs leading-relaxed text-slate-400">
                           {game.whyILikeIt || game.summary}
                         </p>
@@ -1627,6 +1646,14 @@ export function PortalClient({ initialState }: PortalClientProps) {
                             <div className="text-[11px] text-emerald-300">
                               {estimate.fpsMin}–{estimate.fpsMax} FPS
                             </div>
+                            {estimate.resolutionBreakdown && (
+                              <div className="mt-0.5 text-[10px] text-slate-400">
+                                1080p: {estimate.resolutionBreakdown[0].fpsMin}–
+                                {estimate.resolutionBreakdown[0].fpsMax} · 1440p:{" "}
+                                {estimate.resolutionBreakdown[1].fpsMin}–
+                                {estimate.resolutionBreakdown[1].fpsMax}
+                              </div>
+                            )}
                           </td>
                           <td className="max-w-xs px-3 py-3 text-slate-300">
                             <div className="line-clamp-2">{game.whyILikeIt || game.summary}</div>

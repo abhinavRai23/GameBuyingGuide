@@ -148,6 +148,15 @@ export interface DatabaseState {
   scan: ScanState;
 }
 
+export interface ResolutionEstimate {
+  resolution: ResolutionId;
+  label: string;
+  fpsMin: number;
+  fpsMax: number;
+  preset: string;
+  tier: PlayabilityTier;
+}
+
 export interface PlayabilityEstimate {
   tier: PlayabilityTier;
   label: string;
@@ -158,4 +167,6 @@ export interface PlayabilityEstimate {
   warnings: string[];
   positives: string[];
   score: number; // 0-100 match confidence
+  /** Side-by-side 1080p / 1440p / 4K estimates on gaming GPUs */
+  resolutionBreakdown?: ResolutionEstimate[];
 }
